@@ -50,10 +50,9 @@ def cari_kolom(columns, kandidat):
         for cl, orig in cols_lower.items():
             if k.lower() in cl:
                 return orig
-    return columns[0]
+    return None
 
 
-# --- SIDEBAR PENGATURAN BIAYA SHOPEE ---
 with st.sidebar:
     st.header("Pengaturan Biaya Shopee")
     biaya_proses = st.number_input(
@@ -83,9 +82,8 @@ with st.sidebar:
         "Upload Master HPP (.csv) agar otomatis terisi", type=["csv"]
     )
 
-# --- UPLOAD LAPORAN PESANAN SHOPEE ---
 uploaded_file = st.file_uploader(
-    "Upload Laporan Pesanan Shopee (.xlsx atau .csv) dari menu Pesanan Saya -> Selesai -> Ekspor",
+    "Upload Laporan Pesanan Shopee (Order.completed....xlsx) dari menu: Pesanan Saya -> Selesai -> Export",
     type=["xlsx", "csv"],
 )
 
@@ -96,7 +94,7 @@ if uploaded_file:
         excel_file = pd.ExcelFile(uploaded_file)
         sheet = st.selectbox("Pilih Sheet Excel:", excel_file.sheet_names)
         header_row = st.number_input(
-            "Baris judul kolom (default 0 untuk Laporan Pesanan):",
+            "Baris judul kolom (biarkan 0 untuk file Order.completed):",
             min_value=0,
             value=0,
         )
@@ -105,212 +103,245 @@ if uploaded_file:
     df.columns = [str(c).strip() for c in df.columns]
     cols = list(df.columns)
 
-    # Deteksi kolom standar Laporan Pesanan Shopee secara otomatis
     def_order = cari_kolom(cols, ["No. Pesanan", "Order ID", "ID Pesanan"])
     def_status = cari_kolom(cols, ["Status Pesanan", "Order Status"])
     def_produk = cari_kolom(cols, ["Nama Produk", "Product Name"])
+    def_variasi = cari_kolom(cols, ["Nama Variasi", "Variation Name"])
     def_qty = cari_kolom(cols, ["Jumlah", "Quantity", "Qty"])
     def_omzet = cari_kolom(
-        cols, ["Total Harga Produk", "Harga Setelah Diskon", "Subtotal", "Total Pembayaran"]
+        cols,
+        [
+            "Total Harga Produk",
+            "Total Pembayaran",
+            "Harga Setelah Diskon",
+            "Subtotal",
+        ],
     )
 
-    with st.expander("Sesuaikan Nama Kolom (jika kolom tidak terdeteksi otomatis)"):
+    # Pengaman: langsung tolak jika file bukan Laporan Pesanan (misal salah upload Laporan Penghasilan)
+    if not def_produk or not def_qty or not def_omzet:
+        st.error(
+            "File yang di-upload bukan Laporan Pesanan Shopee (kolom 'Nama Produk', 'Jumlah', atau 'Total Harga Produk' tidak ditemukan). "
+            "Pastikan kamu download dari menu: Shopee Seller Centre -> Pesanan Saya -> tab Selesai -> Export (nama file biasanya diawali 'Order.completed...')."
+        )
+        st.write("Kolom yang terbaca di file ini:", cols)
+        st.stop()
+
+    with st.expander("Sesuaikan Nama Kolom & Variasi (Opsional)"):
         c1, c2 = st.columns(2)
-        kolom_order = c1.selectbox("Kolom No. Pesanan:", cols, index=cols.index(def_order))
-        kolom_produk = c2.selectbox("Kolom Nama Produk:", cols, index=cols.index(def_produk))
-        kolom_qty = c1.selectbox("Kolom Jumlah Terjual (Qty):", cols, index=cols.index(def_qty))
+        kolom_order = c1.selectbox(
+            "Kolom No. Pesanan:", cols, index=cols.index(def_order) if def_order else 0
+        )
+        kolom_produk = c2.selectbox(
+            "Kolom Nama Produk:", cols, index=cols.index(def_produk)
+        )
+        kolom_qty = c1.selectbox(
+            "Kolom Jumlah Terjual (Qty):", cols, index=cols.index(def_qty)
+        )
         kolom_omzet = c2.selectbox(
             "Kolom Total Harga Produk / Omzet:", cols, index=cols.index(def_omzet)
+        )
+        gabung_variasi = st.checkbox(
+            "Pisahkan berdasarkan Nama Variasi (jika HPP tiap ukuran/warna berbeda)",
+            value=False,
         )
         filter_selesai = st.checkbox(
             "Hitung hanya pesanan berstatus 'Selesai'", value=True
         )
-        kolom_status = st.selectbox(
-            "Kolom Status Pesanan:", cols, index=cols.index(def_status)
+        kolom_status = (
+            st.selectbox(
+                "Kolom Status Pesanan:", cols, index=cols.index(def_status)
+            )
+            if def_status
+            else None
         )
 
     data = df.copy()
-    if filter_selesai and kolom_status in data.columns:
+    if filter_selesai and kolom_status:
         status_str = data[kolom_status].astype(str).str.lower()
         if status_str.str.contains("selesai|completed").any():
             data = data[status_str.str.contains("selesai|completed")].copy()
 
     if data.empty:
-        st.warning(
-            "Tidak ada data yang cocok. Coba cek angka 'Baris judul kolom' atau matikan filter status 'Selesai'."
+        st.warning("Tidak ada pesanan berstatus 'Selesai' di file ini.")
+        st.stop()
+
+    data["_qty"] = parse_rupiah(data[kolom_qty])
+    data["_omzet"] = parse_rupiah(data[kolom_omzet])
+    data["_order"] = data[kolom_order].astype(str).str.strip()
+
+    if gabung_variasi and def_variasi:
+        var_str = data[def_variasi].fillna("").astype(str).str.strip()
+        data["_produk"] = (
+            data[kolom_produk].fillna("Tanpa Nama").astype(str).str.strip()
+            + var_str.apply(lambda x: f" ({x})" if x else "")
         )
     else:
-        data["_qty"] = parse_rupiah(data[kolom_qty])
-        data["_omzet"] = parse_rupiah(data[kolom_omzet])
-        data["_produk"] = data[kolom_produk].fillna("Tanpa Nama").astype(str).str.strip()
-        data["_order"] = data[kolom_order].astype(str).str.strip()
-
-        # Biaya proses Rp 1.250 per pesanan unik (dibagi rata jika 1 pesanan berisi beberapa produk)
-        jumlah_baris_per_order = data.groupby("_order")["_order"].transform("count")
-        data["_biaya_proses"] = biaya_proses / jumlah_baris_per_order
-
-        # Ringkas per produk
-        ringkas = (
-            data.groupby("_produk", as_index=False)
-            .agg(
-                Terjual_Pcs=("_qty", "sum"),
-                Jumlah_Pesanan=("_order", "nunique"),
-                Omzet_Rp=("_omzet", "sum"),
-                Biaya_Proses_Rp=("_biaya_proses", "sum"),
-            )
-            .rename(
-                columns={
-                    "_produk": "Nama Produk",
-                    "Terjual_Pcs": "Terjual (Pcs)",
-                    "Jumlah_Pesanan": "Pesanan",
-                    "Omzet_Rp": "Omzet (Rp)",
-                    "Biaya_Proses_Rp": "Biaya Proses (Rp)",
-                }
-            )
+        data["_produk"] = (
+            data[kolom_produk].fillna("Tanpa Nama").astype(str).str.strip()
         )
 
-        ringkas["HPP per Pcs (Rp)"] = 0.0
-        ringkas["Biaya Iklan (%)"] = float(default_iklan)
+    # Biaya proses Rp 1.250 per pesanan unik (dibagi rata jika 1 pesanan beli >1 jenis produk)
+    jumlah_baris_per_order = data.groupby("_order")["_order"].transform("count")
+    data["_biaya_proses"] = biaya_proses / jumlah_baris_per_order
 
-        # Jika user upload Master HPP CSV, langsung cocokkan otomatis
-        if file_hpp is not None:
-            try:
-                df_hpp = pd.read_csv(file_hpp)
-                if {"Nama Produk", "HPP per Pcs (Rp)"}.issubset(df_hpp.columns):
-                    map_hpp = dict(zip(df_hpp["Nama Produk"], df_hpp["HPP per Pcs (Rp)"]))
-                    ringkas["HPP per Pcs (Rp)"] = (
-                        ringkas["Nama Produk"].map(map_hpp).fillna(0.0)
-                    )
-                if "Biaya Iklan (%)" in df_hpp.columns:
-                    map_iklan = dict(zip(df_hpp["Nama Produk"], df_hpp["Biaya Iklan (%)"]))
-                    ringkas["Biaya Iklan (%)"] = (
-                        ringkas["Nama Produk"].map(map_iklan).fillna(float(default_iklan))
-                    )
-                st.success("Master HPP & Iklan berhasil dimuat otomatis!")
-            except Exception:
-                st.error("File Master HPP tidak valid.")
-
-        st.divider()
-        st.subheader("1. Isi HPP per Pcs & Biaya Iklan (%) di Tiap Produk")
-        st.caption("Klik langsung angka di kolom 'HPP per Pcs (Rp)' dan 'Biaya Iklan (%)' untuk mengubahnya.")
-
-        edited = st.data_editor(
-            ringkas[
-                [
-                    "Nama Produk",
-                    "Terjual (Pcs)",
-                    "Omzet (Rp)",
-                    "HPP per Pcs (Rp)",
-                    "Biaya Iklan (%)",
-                ]
-            ],
-            disabled=["Nama Produk", "Terjual (Pcs)", "Omzet (Rp)"],
-            column_config={
-                "Terjual (Pcs)": st.column_config.NumberColumn(format="%d"),
-                "Omzet (Rp)": st.column_config.NumberColumn(format="Rp %d"),
-                "HPP per Pcs (Rp)": st.column_config.NumberColumn(
-                    min_value=0, step=500, format="Rp %d"
-                ),
-                "Biaya Iklan (%)": st.column_config.NumberColumn(
-                    min_value=0.0, max_value=100.0, step=0.5, format="%.1f%%"
-                ),
-            },
-            use_container_width=True,
-            hide_index=True,
+    ringkas = (
+        data.groupby("_produk", as_index=False)
+        .agg(
+            Terjual_Pcs=("_qty", "sum"),
+            Jumlah_Pesanan=("_order", "nunique"),
+            Omzet_Rp=("_omzet", "sum"),
+            Biaya_Proses_Rp=("_biaya_proses", "sum"),
         )
-
-        # Tombol simpan Master HPP agar lain kali tidak perlu ketik ulang
-        master_csv = (
-            edited[["Nama Produk", "HPP per Pcs (Rp)", "Biaya Iklan (%)"]]
-            .to_csv(index=False)
-            .encode("utf-8")
+        .sort_values("Omzet_Rp", ascending=False)
+        .rename(
+            columns={
+                "_produk": "Nama Produk",
+                "Terjual_Pcs": "Terjual (Pcs)",
+                "Jumlah_Pesanan": "Pesanan",
+                "Omzet_Rp": "Omzet (Rp)",
+                "Biaya_Proses_Rp": "Biaya Proses (Rp)",
+            }
         )
-        st.download_button(
-            "Simpan Master HPP & Iklan (.csv) untuk dipakai bulan depan",
-            data=master_csv,
-            file_name="master_hpp_shopee.csv",
-            mime="text/csv",
-        )
+    )
 
-        # Hitung seluruh potongan dan profit bersih per produk
-        hasil = edited.copy()
-        hasil["Biaya Proses (Rp)"] = ringkas["Biaya Proses (Rp)"].values
-        hasil["Total HPP (Rp)"] = hasil["Terjual (Pcs)"] * hasil["HPP per Pcs (Rp)"]
-        hasil["Biaya Iklan (Rp)"] = hasil["Omzet (Rp)"] * (hasil["Biaya Iklan (%)"] / 100.0)
-        hasil["Biaya Admin (Rp)"] = hasil["Omzet (Rp)"] * (persen_admin / 100.0)
-        hasil["Biaya GOX (Rp)"] = hasil["Omzet (Rp)"] * (persen_gox / 100.0)
-        hasil["Total Potongan Shopee (Rp)"] = (
-            hasil["Biaya Admin (Rp)"] + hasil["Biaya GOX (Rp)"] + hasil["Biaya Proses (Rp)"]
-        )
-        hasil["Profit Bersih (Rp)"] = (
-            hasil["Omzet (Rp)"]
-            - hasil["Total HPP (Rp)"]
-            - hasil["Biaya Iklan (Rp)"]
-            - hasil["Total Potongan Shopee (Rp)"]
-        )
-        hasil["Margin (%)"] = hasil.apply(
-            lambda r: (r["Profit Bersih (Rp)"] / r["Omzet (Rp)"] * 100)
-            if r["Omzet (Rp)"] > 0
-            else 0.0,
-            axis=1,
-        )
+    ringkas["HPP per Pcs (Rp)"] = 0.0
+    ringkas["Biaya Iklan (%)"] = float(default_iklan)
 
-        # Ringkasan keseluruhan
-        total_pesanan = data["_order"].nunique()
-        total_omzet = hasil["Omzet (Rp)"].sum()
-        total_hpp = hasil["Total HPP (Rp)"].sum()
-        total_iklan = hasil["Biaya Iklan (Rp)"].sum()
-        total_pot_shopee = hasil["Total Potongan Shopee (Rp)"].sum()
-        total_profit = hasil["Profit Bersih (Rp)"].sum()
-        total_margin = (total_profit / total_omzet * 100) if total_omzet > 0 else 0.0
+    if file_hpp is not None:
+        try:
+            df_hpp = pd.read_csv(file_hpp)
+            if {"Nama Produk", "HPP per Pcs (Rp)"}.issubset(df_hpp.columns):
+                map_hpp = dict(zip(df_hpp["Nama Produk"], df_hpp["HPP per Pcs (Rp)"]))
+                ringkas["HPP per Pcs (Rp)"] = (
+                    ringkas["Nama Produk"].map(map_hpp).fillna(0.0)
+                )
+            if "Biaya Iklan (%)" in df_hpp.columns:
+                map_iklan = dict(zip(df_hpp["Nama Produk"], df_hpp["Biaya Iklan (%)"]))
+                ringkas["Biaya Iklan (%)"] = (
+                    ringkas["Nama Produk"].map(map_iklan).fillna(float(default_iklan))
+                )
+            st.success("Master HPP & Iklan berhasil dimuat otomatis!")
+        except Exception:
+            st.error("File Master HPP tidak valid.")
 
-        st.divider()
-        st.subheader(f"2. Ringkasan Total ({total_pesanan:,} Pesanan Selesai)")
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Total Omzet", f"Rp {total_omzet:,.0f}")
-        m2.metric("Potongan Shopee (Admin+GOX+1.250)", f"Rp {total_pot_shopee:,.0f}")
-        m3.metric("Total HPP + Iklan", f"Rp {(total_hpp + total_iklan):,.0f}")
-        m4.metric("Profit Bersih", f"Rp {total_profit:,.0f}", f"{total_margin:.1f}%")
+    st.divider()
+    st.subheader("1. Isi HPP per Pcs & Biaya Iklan (%) di Tiap Produk")
+    st.caption("Klik angka di kolom 'HPP per Pcs (Rp)' dan 'Biaya Iklan (%)' untuk mengubahnya.")
 
-        st.subheader("3. Rincian Keuntungan per Produk")
-        st.dataframe(
-            hasil[
-                [
-                    "Nama Produk",
-                    "Terjual (Pcs)",
-                    "Omzet (Rp)",
-                    "Total HPP (Rp)",
-                    "Biaya Iklan (Rp)",
-                    "Biaya Admin (Rp)",
-                    "Biaya GOX (Rp)",
-                    "Biaya Proses (Rp)",
-                    "Profit Bersih (Rp)",
-                    "Margin (%)",
-                ]
-            ].style.format(
-                {
-                    "Terjual (Pcs)": "{:,.0f}",
-                    "Omzet (Rp)": "Rp {:,.0f}",
-                    "Total HPP (Rp)": "Rp {:,.0f}",
-                    "Biaya Iklan (Rp)": "Rp {:,.0f}",
-                    "Biaya Admin (Rp)": "Rp {:,.0f}",
-                    "Biaya GOX (Rp)": "Rp {:,.0f}",
-                    "Biaya Proses (Rp)": "Rp {:,.0f}",
-                    "Profit Bersih (Rp)": "Rp {:,.0f}",
-                    "Margin (%)": "{:.1f}%",
-                }
+    edited = st.data_editor(
+        ringkas[
+            [
+                "Nama Produk",
+                "Terjual (Pcs)",
+                "Omzet (Rp)",
+                "HPP per Pcs (Rp)",
+                "Biaya Iklan (%)",
+            ]
+        ],
+        disabled=["Nama Produk", "Terjual (Pcs)", "Omzet (Rp)"],
+        column_config={
+            "Terjual (Pcs)": st.column_config.NumberColumn(format="%d"),
+            "Omzet (Rp)": st.column_config.NumberColumn(format="Rp %d"),
+            "HPP per Pcs (Rp)": st.column_config.NumberColumn(
+                min_value=0, step=500, format="Rp %d"
             ),
-            use_container_width=True,
-            hide_index=True,
-        )
+            "Biaya Iklan (%)": st.column_config.NumberColumn(
+                min_value=0.0, max_value=100.0, step=0.5, format="%.1f%%"
+            ),
+        },
+        use_container_width=True,
+        hide_index=True,
+    )
 
-        # Download hasil lengkap ke Excel
-        buffer = io.BytesIO()
-        with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-            hasil.to_excel(writer, index=False, sheet_name="Profit_Per_Produk")
-        st.download_button(
-            "Download Laporan Profit Lengkap (.xlsx)",
-            data=buffer.getvalue(),
-            file_name="laporan_profit_shopee.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
+    master_csv = (
+        edited[["Nama Produk", "HPP per Pcs (Rp)", "Biaya Iklan (%)"]]
+        .to_csv(index=False)
+        .encode("utf-8")
+    )
+    st.download_button(
+        "Simpan Master HPP & Iklan (.csv) untuk dipakai bulan depan",
+        data=master_csv,
+        file_name="master_hpp_shopee.csv",
+        mime="text/csv",
+    )
+
+    hasil = edited.copy()
+    hasil["Biaya Proses (Rp)"] = ringkas["Biaya Proses (Rp)"].values
+    hasil["Total HPP (Rp)"] = hasil["Terjual (Pcs)"] * hasil["HPP per Pcs (Rp)"]
+    hasil["Biaya Iklan (Rp)"] = hasil["Omzet (Rp)"] * (hasil["Biaya Iklan (%)"] / 100.0)
+    hasil["Biaya Admin (Rp)"] = hasil["Omzet (Rp)"] * (persen_admin / 100.0)
+    hasil["Biaya GOX (Rp)"] = hasil["Omzet (Rp)"] * (persen_gox / 100.0)
+    hasil["Total Potongan Shopee (Rp)"] = (
+        hasil["Biaya Admin (Rp)"] + hasil["Biaya GOX (Rp)"] + hasil["Biaya Proses (Rp)"]
+    )
+    hasil["Profit Bersih (Rp)"] = (
+        hasil["Omzet (Rp)"]
+        - hasil["Total HPP (Rp)"]
+        - hasil["Biaya Iklan (Rp)"]
+        - hasil["Total Potongan Shopee (Rp)"]
+    )
+    hasil["Margin (%)"] = hasil.apply(
+        lambda r: (r["Profit Bersih (Rp)"] / r["Omzet (Rp)"] * 100)
+        if r["Omzet (Rp)"] > 0
+        else 0.0,
+        axis=1,
+    )
+
+    total_pesanan = data["_order"].nunique()
+    total_omzet = hasil["Omzet (Rp)"].sum()
+    total_hpp = hasil["Total HPP (Rp)"].sum()
+    total_iklan = hasil["Biaya Iklan (Rp)"].sum()
+    total_pot_shopee = hasil["Total Potongan Shopee (Rp)"].sum()
+    total_profit = hasil["Profit Bersih (Rp)"].sum()
+    total_margin = (total_profit / total_omzet * 100) if total_omzet > 0 else 0.0
+
+    st.divider()
+    st.subheader(f"2. Ringkasan Total ({total_pesanan:,} Pesanan Selesai)")
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Total Omzet", f"Rp {total_omzet:,.0f}")
+    m2.metric("Potongan Shopee (Admin+GOX+1.250)", f"Rp {total_pot_shopee:,.0f}")
+    m3.metric("Total HPP + Iklan", f"Rp {(total_hpp + total_iklan):,.0f}")
+    m4.metric("Profit Bersih", f"Rp {total_profit:,.0f}", f"{total_margin:.1f}%")
+
+    st.subheader("3. Rincian Keuntungan per Produk")
+    st.dataframe(
+        hasil[
+            [
+                "Nama Produk",
+                "Terjual (Pcs)",
+                "Omzet (Rp)",
+                "Total HPP (Rp)",
+                "Biaya Iklan (Rp)",
+                "Biaya Admin (Rp)",
+                "Biaya GOX (Rp)",
+                "Biaya Proses (Rp)",
+                "Profit Bersih (Rp)",
+                "Margin (%)",
+            ]
+        ].style.format(
+            {
+                "Terjual (Pcs)": "{:,.0f}",
+                "Omzet (Rp)": "Rp {:,.0f}",
+                "Total HPP (Rp)": "Rp {:,.0f}",
+                "Biaya Iklan (Rp)": "Rp {:,.0f}",
+                "Biaya Admin (Rp)": "Rp {:,.0f}",
+                "Biaya GOX (Rp)": "Rp {:,.0f}",
+                "Biaya Proses (Rp)": "Rp {:,.0f}",
+                "Profit Bersih (Rp)": "Rp {:,.0f}",
+                "Margin (%)": "{:.1f}%",
+            }
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        hasil.to_excel(writer, index=False, sheet_name="Profit_Per_Produk")
+    st.download_button(
+        "Download Laporan Profit Lengkap (.xlsx)",
+        data=buffer.getvalue(),
+        file_name="laporan_profit_shopee.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
