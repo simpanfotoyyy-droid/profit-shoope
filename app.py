@@ -4,7 +4,121 @@ import streamlit as st
 import pandas as pd
 
 st.set_page_config(page_title="Profit Shopee Pro", layout="wide")
-st.title("Kalkulator Profit per Produk & Variasi Shopee")
+
+# --- TEMA WARNA OREN SHOPEE ---
+st.markdown(
+    """
+    <style>
+        /* Banner Judul Oren Shopee */
+        .shopee-banner {
+            background: linear-gradient(90deg, #EE4D2D 0%, #FF7337 100%);
+            padding: 18px 24px;
+            border-radius: 12px;
+            color: #FFFFFF;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 12px rgba(238, 77, 45, 0.25);
+        }
+        .shopee-banner h1 {
+            color: #FFFFFF !important;
+            margin: 0;
+            font-size: 1.8rem;
+            font-weight: 700;
+        }
+        .shopee-banner p {
+            color: #FFF5F2;
+            margin: 4px 0 0 0;
+            font-size: 0.95rem;
+        }
+
+        /* Tombol Download & Action jadi Oren */
+        .stDownloadButton > button, .stButton > button {
+            background-color: #EE4D2D !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+        }
+        .stDownloadButton > button:hover, .stButton > button:hover {
+            background-color: #D73211 !important;
+            color: #FFFFFF !important;
+        }
+
+        /* Aksen Judul Bagian */
+        .section-title {
+            color: #EE4D2D;
+            font-size: 1.25rem;
+            font-weight: 700;
+            border-left: 5px solid #EE4D2D;
+            padding-left: 10px;
+            margin: 18px 0 10px 0;
+        }
+
+        /* Kartu Ringkasan KPI */
+        .kpi-card {
+            padding: 16px;
+            border-radius: 12px;
+            border: 1px solid #FFD2C7;
+            background-color: #FFF6F4;
+            margin-bottom: 10px;
+        }
+        .kpi-label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #6B7280;
+            margin-bottom: 6px;
+        }
+        .kpi-value {
+            font-size: 1.45rem;
+            font-weight: 800;
+            color: #1F2937;
+        }
+        .kpi-orange .kpi-value {
+            color: #EE4D2D;
+        }
+        .kpi-profit {
+            background-color: #DCFCE7;
+            border: 2px solid #22C55E;
+        }
+        .kpi-profit .kpi-label {
+            color: #166534;
+        }
+        .kpi-profit .kpi-value {
+            color: #15803D;
+        }
+        .kpi-loss {
+            background-color: #FEE2E2;
+            border: 2px solid #EF4444;
+        }
+        .kpi-loss .kpi-label {
+            color: #991B1B;
+        }
+        .kpi-loss .kpi-value {
+            color: #DC2626;
+        }
+        .kpi-badge {
+            display: inline-block;
+            margin-top: 6px;
+            padding: 2px 10px;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+        .badge-green {
+            background-color: #16A34A;
+            color: #FFFFFF;
+        }
+        .badge-red {
+            background-color: #DC2626;
+            color: #FFFFFF;
+        }
+    </style>
+    <div class="shopee-banner">
+        <h1>Kalkulator Profit per Produk & Variasi Shopee</h1>
+        <p>Hitung omzet, potongan Admin + GOX + Biaya Proses, HPP, Iklan, dan profit bersih otomatis.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 def parse_rupiah(series):
@@ -50,8 +164,29 @@ def cari_kolom(columns, kandidat):
     return None
 
 
+def warna_profit(col):
+    styles = []
+    for v in col:
+        if pd.isna(v):
+            styles.append("")
+        elif v > 0:
+            styles.append(
+                "background-color: #DCFCE7; color: #166534; font-weight: 700;"
+            )
+        elif v < 0:
+            styles.append(
+                "background-color: #FEE2E2; color: #991B1B; font-weight: 700;"
+            )
+        else:
+            styles.append("color: #6B7280;")
+    return styles
+
+
 with st.sidebar:
-    st.header("Pengaturan Biaya Shopee")
+    st.markdown(
+        "<h2 style='color:#EE4D2D; margin-top:0;'>Pengaturan Biaya Shopee</h2>",
+        unsafe_allow_html=True,
+    )
     biaya_proses = st.number_input(
         "Biaya Proses per Pesanan Selesai (Rp)", min_value=0, value=1250, step=50
     )
@@ -67,7 +202,10 @@ with st.sidebar:
     )
 
     st.divider()
-    st.header("Tampilan Produk")
+    st.markdown(
+        "<h3 style='color:#EE4D2D; margin-top:0;'>Tampilan Produk</h3>",
+        unsafe_allow_html=True,
+    )
     pisah_variasi = st.checkbox(
         "Pisahkan per Variasi (STD, Jumbo, dll)",
         value=True,
@@ -75,7 +213,10 @@ with st.sidebar:
     )
 
     st.divider()
-    st.subheader("Master HPP & Iklan")
+    st.markdown(
+        "<h3 style='color:#EE4D2D; margin-top:0;'>Master HPP & Iklan</h3>",
+        unsafe_allow_html=True,
+    )
     st.caption(
         "Kosongkan jika baru pertama kali. Isi HPP & Iklan di tabel sebelah kanan dulu, lalu klik 'Simpan Master HPP' untuk dipakai lain kali."
     )
@@ -99,7 +240,9 @@ if uploaded_file:
             min_value=0,
             value=0,
         )
-        df = pd.read_excel(uploaded_file, sheet_name=sheet, header=header_row, dtype=str)
+        df = pd.read_excel(
+            uploaded_file, sheet_name=sheet, header=header_row, dtype=str
+        )
 
     df.columns = [str(c).strip() for c in df.columns]
     cols = list(df.columns)
@@ -113,9 +256,10 @@ if uploaded_file:
         cols,
         [
             "Total Harga Produk",
-            "Total Pembayaran",
+            "Subtotal Pesanan",
             "Harga Setelah Diskon",
             "Subtotal",
+            "Total Pembayaran",
         ],
     )
 
@@ -239,8 +383,12 @@ if uploaded_file:
 
             col_p = cari_kolom(df_hpp.columns, ["Nama Produk", "Produk"])
             col_v = cari_kolom(df_hpp.columns, ["Variasi", "Nama Variasi"])
-            col_h = cari_kolom(df_hpp.columns, ["HPP / Pcs (Rp)", "HPP per Pcs (Rp)", "HPP"])
-            col_i = cari_kolom(df_hpp.columns, ["Iklan (%)", "Biaya Iklan (%)", "Iklan"])
+            col_h = cari_kolom(
+                df_hpp.columns, ["HPP / Pcs (Rp)", "HPP per Pcs (Rp)", "HPP"]
+            )
+            col_i = cari_kolom(
+                df_hpp.columns, ["Iklan (%)", "Biaya Iklan (%)", "Iklan"]
+            )
 
             if col_p and col_h:
                 df_hpp["_p"] = df_hpp[col_p].fillna("").astype(str).str.strip()
@@ -267,14 +415,22 @@ if uploaded_file:
                 else:
                     map_hpp = dict(zip(df_hpp["_p"], df_hpp["_h"]))
                     map_iklan = dict(zip(df_hpp["_p"], df_hpp["_i"]))
-                    ringkas["HPP / Pcs (Rp)"] = ringkas["Nama Produk"].map(map_hpp).fillna(0.0)
-                    ringkas["Iklan (%)"] = ringkas["Nama Produk"].map(map_iklan).fillna(0.0)
+                    ringkas["HPP / Pcs (Rp)"] = (
+                        ringkas["Nama Produk"].map(map_hpp).fillna(0.0)
+                    )
+                    ringkas["Iklan (%)"] = (
+                        ringkas["Nama Produk"].map(map_iklan).fillna(0.0)
+                    )
                 st.success("Master HPP & Iklan berhasil dimuat otomatis!")
         except Exception:
-            st.error("File Master HPP tidak valid. Pastikan memakai file hasil tombol 'Simpan Master HPP'.")
+            st.error(
+                "File Master HPP tidak valid. Pastikan memakai file hasil tombol 'Simpan Master HPP'."
+            )
 
-    st.divider()
-    st.subheader("1. Isi HPP & Biaya Iklan (%) per Produk / Variasi")
+    st.markdown(
+        '<div class="section-title">1. Isi HPP & Biaya Iklan (%) per Produk / Variasi</div>',
+        unsafe_allow_html=True,
+    )
     st.info(
         "Klik langsung angka pada kolom **HPP / Pcs (Rp)** dan **Iklan (%)** di tiap baris variasi (misal STD vs Jumbo), lalu tekan Enter."
     )
@@ -356,15 +512,62 @@ if uploaded_file:
     total_profit = hasil["Profit Bersih (Rp)"].sum()
     total_margin = (total_profit / total_omzet * 100) if total_omzet > 0 else 0.0
 
-    st.divider()
-    st.subheader(f"2. Ringkasan Total ({total_pesanan:,} Pesanan Selesai)")
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Total Omzet", f"Rp {total_omzet:,.0f}")
-    m2.metric("Potongan Shopee (Admin+GOX+1.250)", f"Rp {total_pot_shopee:,.0f}")
-    m3.metric("Total HPP + Iklan", f"Rp {(total_hpp + total_iklan):,.0f}")
-    m4.metric("Profit Bersih", f"Rp {total_profit:,.0f}", f"{total_margin:.1f}%")
+    st.markdown(
+        f'<div class="section-title">2. Ringkasan Total ({total_pesanan:,} Pesanan Selesai)</div>',
+        unsafe_allow_html=True,
+    )
 
-    st.subheader("3. Rincian Keuntungan per Produk & Variasi")
+    profit_class = "kpi-profit" if total_profit >= 0 else "kpi-loss"
+    badge_class = "badge-green" if total_profit >= 0 else "badge-red"
+    status_label = "UNTUNG" if total_profit >= 0 else "RUGI / MINUS"
+
+    m1, m2, m3, m4 = st.columns(4)
+    with m1:
+        st.markdown(
+            f"""
+            <div class="kpi-card kpi-orange">
+                <div class="kpi-label">Total Omzet</div>
+                <div class="kpi-value">Rp {total_omzet:,.0f}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with m2:
+        st.markdown(
+            f"""
+            <div class="kpi-card">
+                <div class="kpi-label">Potongan Shopee (Admin+GOX+Proses)</div>
+                <div class="kpi-value">Rp {total_pot_shopee:,.0f}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with m3:
+        st.markdown(
+            f"""
+            <div class="kpi-card">
+                <div class="kpi-label">Total HPP + Iklan</div>
+                <div class="kpi-value">Rp {(total_hpp + total_iklan):,.0f}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with m4:
+        st.markdown(
+            f"""
+            <div class="kpi-card {profit_class}">
+                <div class="kpi-label">Profit Bersih ({status_label})</div>
+                <div class="kpi-value">Rp {total_profit:,.0f}</div>
+                <span class="kpi-badge {badge_class}">Margin {total_margin:.1f}%</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    st.markdown(
+        '<div class="section-title">3. Rincian Keuntungan per Produk & Variasi</div>',
+        unsafe_allow_html=True,
+    )
     kolom_tampil = (["Nama Produk", "Variasi"] if pakai_variasi else ["Nama Produk"]) + [
         "Terjual",
         "Omzet (Rp)",
@@ -377,8 +580,10 @@ if uploaded_file:
         "Profit Bersih (Rp)",
         "Margin (%)",
     ]
-    st.dataframe(
-        hasil[kolom_tampil].style.format(
+
+    tabel_styled = (
+        hasil[kolom_tampil]
+        .style.format(
             {
                 "Terjual": "{:,.0f}",
                 "Omzet (Rp)": "Rp {:,.0f}",
@@ -391,10 +596,11 @@ if uploaded_file:
                 "Profit Bersih (Rp)": "Rp {:,.0f}",
                 "Margin (%)": "{:.1f}%",
             }
-        ),
-        use_container_width=True,
-        hide_index=True,
+        )
+        .apply(warna_profit, subset=["Profit Bersih (Rp)", "Margin (%)"])
     )
+
+    st.dataframe(tabel_styled, use_container_width=True, hide_index=True)
 
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
